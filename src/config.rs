@@ -183,12 +183,16 @@ pub fn load_or_create_config_from_path(
 
 pub fn parse_hex_color(hex_str: &str) -> Option<(u8, u8, u8)> {
     let clean_hex = hex_str.strip_prefix('#').unwrap_or(hex_str);
-    if clean_hex.len() != 6 {
-        return None;
+    let pair = |start: usize| u8::from_str_radix(clean_hex.get(start..start + 2)?, 16).ok();
+    let nibble = |idx: usize| {
+        clean_hex
+            .get(idx..idx + 1)
+            .and_then(|c| u8::from_str_radix(c, 16).ok())
+            .map(|v| v * 17)
+    };
+    match clean_hex.len() {
+        3 | 4 => Some((nibble(0)?, nibble(1)?, nibble(2)?)),
+        6 | 8 => Some((pair(0)?, pair(2)?, pair(4)?)),
+        _ => None,
     }
-
-    let r = u8::from_str_radix(&clean_hex[0..2], 16).ok()?;
-    let g = u8::from_str_radix(&clean_hex[2..4], 16).ok()?;
-    let b = u8::from_str_radix(&clean_hex[4..6], 16).ok()?;
-    Some((r, g, b))
 }

@@ -7,7 +7,7 @@ pub fn test_hex_color_parsing() {
     assert_eq!(parse_hex_color("#FF0000"), Some((255, 0, 0)));
     assert_eq!(parse_hex_color("FF0000"), Some((255, 0, 0)));
     assert_eq!(parse_hex_color("#GGGGGG"), None);
-    assert_eq!(parse_hex_color("#FF00"), None);
+    assert_eq!(parse_hex_color("#FF00"), Some((255, 255, 0)));
 }
 
 #[test]

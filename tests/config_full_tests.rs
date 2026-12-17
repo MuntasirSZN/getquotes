@@ -56,6 +56,11 @@ fn test_hex_color_parsing_valid_formats() {
 
     // Test mixed case
     assert_eq!(parse_hex_color("#Ff00Dd"), Some((255, 0, 221)));
+
+    // Test shorthand and alpha forms (alpha dropped)
+    assert_eq!(parse_hex_color("#F00"), Some((255, 0, 0)));
+    assert_eq!(parse_hex_color("#FF00"), Some((255, 255, 0)));
+    assert_eq!(parse_hex_color("#FF000080"), Some((255, 0, 0)));
 }
 
 #[test]
@@ -63,8 +68,9 @@ fn test_hex_color_parsing_invalid_formats() {
     // Test invalid characters
     assert_eq!(parse_hex_color("#GGGGGG"), None);
 
-    // Test too short
-    assert_eq!(parse_hex_color("#FF00"), None);
+    // Test too short (invalid lengths only; 3/4-digit shorthand is valid)
+    assert_eq!(parse_hex_color("#FF"), None);
+    assert_eq!(parse_hex_color("#F"), None);
 
     // Test too long
     assert_eq!(parse_hex_color("#FF00000"), None);
