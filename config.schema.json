@@ -23,6 +23,10 @@
       "$ref": "#/$defs/BoxCorners",
       "default": "pointy"
     },
+    "box_style": {
+      "type": "string",
+      "default": ""
+    },
     "layout": {
       "$ref": "#/$defs/Layout",
       "default": "default"

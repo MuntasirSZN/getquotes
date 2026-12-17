@@ -83,6 +83,7 @@ fn test_run_with_offline_mode() -> Result<(), Box<dyn std::error::Error + Send +
         rainbow_mode: getquotes::config::default_rainbow_mode(),
         layout: getquotes::config::default_layout(),
         box_corners: getquotes::config::default_box_corners(),
+        box_style: getquotes::config::default_box_style(),
         prefer_cache: getquotes::config::default_prefer_cache(),
         api_calls_per_minute: getquotes::config::default_api_calls_per_minute(),
     };

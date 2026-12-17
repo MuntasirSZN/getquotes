@@ -27,6 +27,8 @@ pub struct Config {
     pub layout: Layout,
     #[serde(default = "default_box_corners")]
     pub box_corners: BoxCorners,
+    #[serde(default = "default_box_style")]
+    pub box_style: String,
     #[serde(default = "default_prefer_cache")]
     pub prefer_cache: bool,
     #[serde(default = "default_api_calls_per_minute")]
@@ -83,6 +85,10 @@ pub fn default_box_corners() -> BoxCorners {
     BoxCorners::Pointy
 }
 
+pub fn default_box_style() -> String {
+    String::new()
+}
+
 pub fn default_prefer_cache() -> bool {
     true
 }
@@ -123,6 +129,7 @@ pub fn load_or_create_config() -> Result<Config, Box<dyn StdError + Send + Sync>
             rainbow_mode: default_rainbow_mode(),
             layout: default_layout(),
             box_corners: default_box_corners(),
+            box_style: default_box_style(),
             prefer_cache: default_prefer_cache(),
             api_calls_per_minute: default_api_calls_per_minute(),
         };
@@ -166,6 +173,7 @@ pub fn load_or_create_config_from_path(
             rainbow_mode: default_rainbow_mode(),
             layout: default_layout(),
             box_corners: default_box_corners(),
+            box_style: default_box_style(),
             prefer_cache: default_prefer_cache(),
             api_calls_per_minute: default_api_calls_per_minute(),
         };

@@ -136,24 +136,28 @@ fn render_box_layout(cfg: &Config, quote: &str, author: &str) -> String {
     let styled_author = style_text(&author_row_plain, &author_style, &[]);
 
     let chars = box_chars(cfg.box_corners);
-    let top = format!(
+    let box_style = resolve_box_style(cfg);
+    let top_plain = format!(
         "{}{}{}",
         chars.top_left,
         chars.horizontal.to_string().repeat(width),
         chars.top_right
     );
-    let bottom = format!(
+    let bottom_plain = format!(
         "{}{}{}",
         chars.bottom_left,
         chars.horizontal.to_string().repeat(width),
         chars.bottom_right
     );
+    let top = style_text(&top_plain, &box_style, &[]);
+    let bottom = style_text(&bottom_plain, &box_style, &[]);
+    let vertical = style_text(&chars.vertical.to_string(), &box_style, &[]);
 
     let mut rows = quote_rows;
     rows.push(styled_author);
     let body = rows
         .iter()
-        .map(|row| format!("{}{}{}", chars.vertical, row, chars.vertical))
+        .map(|row| format!("{vertical}{row}{vertical}"))
         .collect::<Vec<_>>()
         .join("\n");
 
@@ -261,6 +265,10 @@ fn resolve_author_style(cfg: &Config) -> TextStyle {
         ));
     }
     style
+}
+
+fn resolve_box_style(cfg: &Config) -> TextStyle {
+    parse_style_spec(&cfg.box_style)
 }
 
 fn nested_quote_overrides(quote: &str, nested_quote_style: &str) -> Vec<StyleOverride> {
@@ -1096,8 +1104,9 @@ mod tests {
     use super::*;
     use crate::config::{
         BoxCorners, Config, Layout, default_api_calls_per_minute, default_author_style,
-        default_authors, default_box_corners, default_log_file, default_max_tries,
-        default_nested_quote_style, default_prefer_cache, default_quote_style, default_theme_color,
+        default_authors, default_box_corners, default_box_style, default_log_file,
+        default_max_tries, default_nested_quote_style, default_prefer_cache, default_quote_style,
+        default_theme_color,
     };
 
     fn sample_config() -> Config {
@@ -1112,6 +1121,7 @@ mod tests {
             rainbow_mode: false,
             layout: Layout::Default,
             box_corners: default_box_corners(),
+            box_style: default_box_style(),
             prefer_cache: default_prefer_cache(),
             api_calls_per_minute: default_api_calls_per_minute(),
         }
@@ -1436,6 +1446,29 @@ mod tests {
         assert!(rendered.contains('╭'));
         assert!(rendered.contains('╯'));
         assert!(rendered.contains('│'));
+    }
+
+    #[test]
+    fn box_layout_styles_border_when_box_style_set() {
+        let mut config = sample_config();
+        config.layout = Layout::Box;
+        config.box_style = "#ff0000".to_string();
+        let rendered = render_output(&config, "Hi", "Author");
+        assert!(rendered.contains("38;2;255;0;0"), "{rendered:?}");
+
+        let mut config = sample_config();
+        config.layout = Layout::Box;
+        config.box_style = "bg:linear-gradient(#000,#fff)".to_string();
+        let rendered = render_output(&config, "Hi", "Author");
+        assert!(rendered.contains("48;2;255;255;255"), "{rendered:?}");
+    }
+
+    #[test]
+    fn box_layout_default_border_is_unstyled() {
+        let mut config = sample_config();
+        config.layout = Layout::Box;
+        let rendered = render_output(&config, "Hi", "Author");
+        assert!(rendered.lines().next().unwrap().starts_with('+'));
     }
 
     #[test]
