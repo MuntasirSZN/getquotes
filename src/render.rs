@@ -1,7 +1,8 @@
 use crate::config::{BoxCorners, Config, Layout};
 use anstyle::{Color as AnsiColor, RgbColor as AnsiRgbColor, Style as AnsiStyle};
-use cssparser::{ParseError, Parser, Token};
-use cssparser_color::{Color as CssColor, parse_color_keyword};
+use cssparser::Parser;
+use cssparser::color::PredefinedColorSpace;
+use cssparser_color::{Color as CssColor, hwb_to_rgb as css_hwb_to_rgb};
 use log::warn;
 use std::ops::Range;
 use terminal_size::{Width, terminal_size};
@@ -73,21 +74,6 @@ enum FillSource {
     None,
     Base,
     Override(usize),
-}
-
-#[derive(Clone, Copy, Debug)]
-enum NumericComponent {
-    Number(f32),
-    Percentage(f32),
-    Angle(f32, AngleUnit),
-}
-
-#[derive(Clone, Copy, Debug)]
-enum AngleUnit {
-    Deg,
-    Grad,
-    Rad,
-    Turn,
 }
 
 #[derive(Clone, Copy)]
@@ -487,43 +473,329 @@ fn parse_fill_spec(spec: &str) -> Option<Fill> {
 }
 
 fn parse_gradient_spec(spec: &str) -> Option<Vec<RgbColor>> {
-    let mut parser = Parser::new(spec);
-    let function_name = match parser.next().ok()? {
-        Token::Function(name) if is_supported_gradient_function(name.as_ref()) => {
-            name.as_ref().to_string()
-        }
-        _ => return None,
-    };
-
-    let stops = parse_gradient_function(&function_name, &mut parser)?;
-    parser.expect_exhausted().ok()?;
-    Some(stops)
-}
-
-fn parse_gradient_function<'i>(
-    function_name: &str,
-    parser: &mut Parser<'i>,
-) -> Option<Vec<RgbColor>> {
-    if !is_supported_gradient_function(function_name) {
+    let trimmed = spec.trim();
+    let open = trimmed.find('(')?;
+    if !is_supported_gradient_function(trimmed[..open].trim()) {
         return None;
     }
+    let close = trimmed.rfind(')')?;
+    if close < open || !trimmed[close + 1..].trim().is_empty() {
+        return None;
+    }
+    let stops: Vec<RgbColor> = split_top_level(&trimmed[open + 1..close], ',')
+        .iter()
+        .filter_map(|part| take_color_prefix(part).and_then(|prefix| parse_color_spec(&prefix)))
+        .collect();
+    if stops.is_empty() { None } else { Some(stops) }
+}
 
-    parser
-        .parse_nested_block(|input| -> Result<Vec<RgbColor>, ParseError<()>> {
-            Ok(input.parse_comma_separated_ignoring_errors(
-                |stop| -> Result<RgbColor, ParseError<()>> {
-                    parse_gradient_stop_value(stop).ok_or_else(|| stop.new_error_for_next_token())
-                },
-            ))
-        })
-        .ok()
+/// First color-looking chunk of a gradient stop: `rgb(1, 2, 3) 25%` fits in
+/// the parentheses, `blue 10%` in the first word. Non-color parts (`to
+/// right`, `circle at center`) yield a word that simply won't parse.
+fn take_color_prefix(stop: &str) -> Option<String> {
+    let stop = stop.trim();
+    if let Some(open) = stop.find('(') {
+        let mut depth = 0usize;
+        for (idx, ch) in stop[open..].char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return Some(stop[..open + idx + ch.len_utf8()].to_string());
+                    }
+                }
+                _ => {}
+            }
+        }
+        return None;
+    }
+    stop.split_whitespace().next().map(str::to_string)
 }
 
 fn parse_color_spec(spec: &str) -> Option<RgbColor> {
-    let mut parser = Parser::new(spec);
-    let color = parse_single_color(&mut parser)?;
+    let trimmed = spec.trim();
+    if let Some(rgb) = bright_named_color(trimmed) {
+        return Some(rgb);
+    }
+    if let Some(rgb) = parse_ansi256(trimmed) {
+        return Some(rgb);
+    }
+    if let Some(rgb) = parse_color_mix(trimmed) {
+        return Some(rgb);
+    }
+    let mut parser = Parser::new(trimmed);
+    let color = CssColor::parse(&mut parser).ok()?;
     parser.expect_exhausted().ok()?;
-    Some(color)
+    css_color_to_rgb(color)
+}
+
+fn css_color_to_rgb(color: CssColor) -> Option<RgbColor> {
+    match color {
+        CssColor::CurrentColor => None,
+        CssColor::Rgba(rgba) => Some(apply_alpha(
+            RgbColor {
+                r: rgba.red,
+                g: rgba.green,
+                b: rgba.blue,
+            },
+            rgba.alpha,
+        )),
+        CssColor::Hsl(hsl) => Some(apply_alpha(
+            hsl_to_rgb(
+                hsl.hue.unwrap_or(0.0),
+                hsl.saturation.unwrap_or(0.0),
+                hsl.lightness.unwrap_or(0.0),
+            ),
+            hsl.alpha.unwrap_or(1.0),
+        )),
+        CssColor::Hwb(hwb) => {
+            let (r, g, b) = css_hwb_to_rgb(
+                hwb.hue.unwrap_or(0.0) / 360.0,
+                hwb.whiteness.unwrap_or(0.0),
+                hwb.blackness.unwrap_or(0.0),
+            );
+            Some(apply_alpha(float_rgb(r, g, b), hwb.alpha.unwrap_or(1.0)))
+        }
+        CssColor::Lab(lab) => Some(apply_alpha(
+            lab_to_rgb(
+                lab.lightness.unwrap_or(0.0),
+                lab.a.unwrap_or(0.0),
+                lab.b.unwrap_or(0.0),
+            ),
+            lab.alpha.unwrap_or(1.0),
+        )),
+        CssColor::Lch(lch) => {
+            let (chroma, hue) = (
+                lch.chroma.unwrap_or(0.0),
+                lch.hue.unwrap_or(0.0).to_radians(),
+            );
+            Some(apply_alpha(
+                lab_to_rgb(
+                    lch.lightness.unwrap_or(0.0),
+                    chroma * hue.cos(),
+                    chroma * hue.sin(),
+                ),
+                lch.alpha.unwrap_or(1.0),
+            ))
+        }
+        CssColor::Oklab(oklab) => Some(apply_alpha(
+            oklab_to_rgb(
+                oklab.lightness.unwrap_or(0.0),
+                oklab.a.unwrap_or(0.0),
+                oklab.b.unwrap_or(0.0),
+            ),
+            oklab.alpha.unwrap_or(1.0),
+        )),
+        CssColor::Oklch(oklch) => {
+            let (chroma, hue) = (
+                oklch.chroma.unwrap_or(0.0),
+                oklch.hue.unwrap_or(0.0).to_radians(),
+            );
+            Some(apply_alpha(
+                oklab_to_rgb(
+                    oklch.lightness.unwrap_or(0.0),
+                    chroma * hue.cos(),
+                    chroma * hue.sin(),
+                ),
+                oklch.alpha.unwrap_or(1.0),
+            ))
+        }
+        CssColor::ColorFunction(cf) => {
+            let components = [
+                cf.c1.unwrap_or(0.0),
+                cf.c2.unwrap_or(0.0),
+                cf.c3.unwrap_or(0.0),
+            ];
+            let rgb = match cf.color_space {
+                PredefinedColorSpace::Srgb => {
+                    float_rgb(components[0], components[1], components[2])
+                }
+                PredefinedColorSpace::SrgbLinear => {
+                    linear_srgb_to_rgb(components[0], components[1], components[2])
+                }
+                PredefinedColorSpace::XyzD65 => xyz_d65_to_rgb(components),
+                PredefinedColorSpace::XyzD50 => xyz_d50_to_rgb(components),
+                // shortcut: wide-gamut spaces treated as sRGB; upgrade with
+                // real matrices if exact display-p3/a98/rec2020 rendering matters.
+                _ => float_rgb(components[0], components[1], components[2]),
+            };
+            Some(apply_alpha(rgb, cf.alpha.unwrap_or(1.0)))
+        }
+    }
+}
+
+/// Alpha has no terminal meaning here; multiply over black (existing rule).
+fn apply_alpha(rgb: RgbColor, alpha: f32) -> RgbColor {
+    let scale = |channel: u8| (channel as f32 * alpha).round().clamp(0.0, 255.0) as u8;
+    RgbColor {
+        r: scale(rgb.r),
+        g: scale(rgb.g),
+        b: scale(rgb.b),
+    }
+}
+
+/// Components in 0..1 (gamma-encoded) to bytes.
+fn float_rgb(r: f32, g: f32, b: f32) -> RgbColor {
+    let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+    RgbColor {
+        r: byte(r),
+        g: byte(g),
+        b: byte(b),
+    }
+}
+
+fn linear_srgb_to_rgb(r: f32, g: f32, b: f32) -> RgbColor {
+    let encode = |c: f32| {
+        if c <= 0.0031308 {
+            12.92 * c
+        } else {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        }
+    };
+    float_rgb(encode(r), encode(g), encode(b))
+}
+
+fn xyz_d65_to_rgb(xyz: [f32; 3]) -> RgbColor {
+    let [x, y, z] = xyz;
+    linear_srgb_to_rgb(
+        3.2406 * x - 1.5372 * y - 0.4986 * z,
+        -0.9689 * x + 1.8758 * y + 0.0415 * z,
+        0.0557 * x - 0.2040 * y + 1.0570 * z,
+    )
+}
+
+fn xyz_d50_to_rgb(xyz: [f32; 3]) -> RgbColor {
+    let [x, y, z] = xyz;
+    // Bradford D50 -> D65.
+    xyz_d65_to_rgb([
+        0.9555766 * x - 0.0230393 * y + 0.0631636 * z,
+        -0.0282895 * x + 1.0099416 * y + 0.0210077 * z,
+        0.0122982 * x - 0.0204830 * y + 1.3299098 * z,
+    ])
+}
+
+fn lab_to_rgb(lightness: f32, a: f32, b: f32) -> RgbColor {
+    // CIE Lab (D50) -> XYZ -> sRGB.
+    let fy = (lightness + 16.0) / 116.0;
+    let fx = fy + a / 500.0;
+    let fz = fy - b / 200.0;
+    let invert = |t: f32| {
+        if t > 6.0 / 29.0 {
+            t.powi(3)
+        } else {
+            3.0 * (6.0f32 / 29.0).powi(2) * (t - 4.0 / 29.0)
+        }
+    };
+    xyz_d50_to_rgb([0.96422 * invert(fx), invert(fy), 0.82521 * invert(fz)])
+}
+
+fn oklab_to_rgb(lightness: f32, a: f32, b: f32) -> RgbColor {
+    let l = lightness + 0.396_337_78 * a + 0.215_803_76 * b;
+    let m = lightness - 0.105_561_346 * a - 0.063_854_17 * b;
+    let s = lightness - 0.089_484_18 * a - 1.291_485_5 * b;
+    let (l, m, s) = (l.powi(3), m.powi(3), s.powi(3));
+    linear_srgb_to_rgb(
+        4.076_741_7 * l - 3.307_711_6 * m + 0.230_969_94 * s,
+        -1.268_438 * l + 2.609_757_4 * m - 0.341_319_38 * s,
+        -0.0041960863 * l - 0.703_418_6 * m + 1.707_614_7 * s,
+    )
+}
+
+fn parse_ansi256(spec: &str) -> Option<RgbColor> {
+    let lower = spec.to_ascii_lowercase();
+    let inner = lower
+        .strip_prefix("ansi256(")
+        .or_else(|| lower.strip_prefix("ansi("))?;
+    let index: i32 = inner.strip_suffix(')')?.trim().parse().ok()?;
+    u8::try_from(index).ok().map(ansi256_to_rgb)
+}
+
+fn ansi256_to_rgb(index: u8) -> RgbColor {
+    const SYSTEM: [(u8, u8, u8); 16] = [
+        (0, 0, 0),
+        (128, 0, 0),
+        (0, 128, 0),
+        (128, 128, 0),
+        (0, 0, 128),
+        (128, 0, 128),
+        (0, 128, 128),
+        (192, 192, 192),
+        (128, 128, 128),
+        (255, 85, 85),
+        (85, 255, 85),
+        (255, 255, 85),
+        (85, 85, 255),
+        (255, 85, 255),
+        (85, 255, 255),
+        (255, 255, 255),
+    ];
+    const CUBE_LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+    let (r, g, b) = match index {
+        0..=15 => SYSTEM[index as usize],
+        16..=231 => {
+            let n = index - 16;
+            (
+                CUBE_LEVELS[(n / 36) as usize],
+                CUBE_LEVELS[((n / 6) % 6) as usize],
+                CUBE_LEVELS[(n % 6) as usize],
+            )
+        }
+        gray => {
+            let level = 8 + 10 * (gray - 232);
+            (level, level, level)
+        }
+    };
+    RgbColor { r, g, b }
+}
+
+fn parse_color_mix(spec: &str) -> Option<RgbColor> {
+    let lower_prefix = "color-mix(";
+    if spec.len() < lower_prefix.len() + 1
+        || !spec[..lower_prefix.len()].eq_ignore_ascii_case(lower_prefix)
+        || !spec.ends_with(')')
+    {
+        return None;
+    }
+    let parts = split_top_level(&spec[lower_prefix.len()..spec.len() - 1], ',');
+    if parts.len() != 3 || !parts[0].to_ascii_lowercase().starts_with("in ") {
+        return None;
+    }
+    // shortcut: the mixing space is ignored; colors mix in sRGB either way.
+    let parse_component = |part: &str| -> Option<(Option<f32>, RgbColor)> {
+        let part = part.trim();
+        let (color_part, percent) = match part.rsplit_once(char::is_whitespace) {
+            Some((head, tail)) if tail.ends_with('%') => (
+                head.trim(),
+                Some(tail.trim_end_matches('%').parse::<f32>().ok()?),
+            ),
+            _ => (part, None),
+        };
+        Some((percent, parse_color_spec(color_part)?))
+    };
+    let (p1, c1) = parse_component(&parts[1])?;
+    let (p2, c2) = parse_component(&parts[2])?;
+    let (w1, w2) = match (p1, p2) {
+        (Some(a), Some(b)) => (a, b),
+        (Some(a), None) => (a, 100.0 - a),
+        (None, Some(b)) => (100.0 - b, b),
+        (None, None) => (50.0, 50.0),
+    };
+    let sum = w1 + w2;
+    if w1 < 0.0 || w2 < 0.0 || sum <= 0.0 {
+        return None;
+    }
+    let alpha_scale = (sum / 100.0).min(1.0);
+    let mix = |a: u8, b: u8| {
+        (((a as f32 * w1 + b as f32 * w2) / sum) * alpha_scale)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
+    Some(RgbColor {
+        r: mix(c1.r, c2.r),
+        g: mix(c1.g, c2.g),
+        b: mix(c1.b, c2.b),
+    })
 }
 
 /// Paint `text` with the configured theme color for terminal progress output.
@@ -569,175 +841,6 @@ fn render_style(style: &Option<AnsiStyle>, text: &str) -> String {
     match style {
         Some(style) => format!("{}{}{}", style.render(), text, style.render_reset()),
         None => text.to_string(),
-    }
-}
-
-#[cfg(test)]
-fn parse_gradient_stop(spec: &str) -> Option<RgbColor> {
-    let mut parser = Parser::new(spec);
-    parse_gradient_stop_value(&mut parser)
-}
-
-fn parse_gradient_stop_value<'i>(input: &mut Parser<'i>) -> Option<RgbColor> {
-    let mut color = None;
-
-    while let Ok(token) = input.next().cloned() {
-        if color.is_none() {
-            color = parse_color_token(token, input);
-        }
-    }
-
-    color
-}
-
-fn parse_single_color<'i>(input: &mut Parser<'i>) -> Option<RgbColor> {
-    let token = input.next().ok()?.clone();
-    parse_color_token(token, input)
-}
-
-fn parse_color_token<'i>(token: Token<'i>, parser: &mut Parser<'i>) -> Option<RgbColor> {
-    match token {
-        Token::Hash(value) | Token::IDHash(value) => parse_hex_color(value.as_ref()),
-        Token::Ident(value) => named_color_rgb(value.as_ref()),
-        Token::Function(name) => parser
-            .parse_nested_block(|input| -> Result<Option<RgbColor>, ParseError<()>> {
-                Ok(parse_color_function(name.as_ref(), input))
-            })
-            .ok()
-            .flatten(),
-        _ => None,
-    }
-}
-
-fn parse_hex_color(value: &str) -> Option<RgbColor> {
-    if value.len() != 6 {
-        return None;
-    }
-
-    Some(RgbColor {
-        r: u8::from_str_radix(&value[0..2], 16).ok()?,
-        g: u8::from_str_radix(&value[2..4], 16).ok()?,
-        b: u8::from_str_radix(&value[4..6], 16).ok()?,
-    })
-}
-
-fn parse_color_function<'i>(function_name: &str, input: &mut Parser<'i>) -> Option<RgbColor> {
-    match normalize_token(function_name).as_str() {
-        "rgb" => parse_rgb_function(input, false),
-        "rgba" => parse_rgb_function(input, true),
-        "hsl" => parse_hsl_function(input),
-        _ => None,
-    }
-}
-
-fn parse_rgb_function<'i>(input: &mut Parser<'i>, allow_alpha: bool) -> Option<RgbColor> {
-    let components = parse_numeric_components(input)?;
-    let expected_len = if allow_alpha { 4 } else { 3 };
-    if components.len() != expected_len {
-        return None;
-    }
-
-    let rgb = RgbColor {
-        r: parse_rgb_channel(components[0])?,
-        g: parse_rgb_channel(components[1])?,
-        b: parse_rgb_channel(components[2])?,
-    };
-    let alpha = if allow_alpha {
-        parse_alpha_channel(components[3])?
-    } else {
-        1.0
-    };
-
-    Some(RgbColor {
-        r: (rgb.r as f32 * alpha).round().clamp(0.0, 255.0) as u8,
-        g: (rgb.g as f32 * alpha).round().clamp(0.0, 255.0) as u8,
-        b: (rgb.b as f32 * alpha).round().clamp(0.0, 255.0) as u8,
-    })
-}
-
-fn parse_hsl_function<'i>(input: &mut Parser<'i>) -> Option<RgbColor> {
-    let components = parse_numeric_components(input)?;
-    if components.len() != 3 {
-        return None;
-    }
-
-    let hue = parse_hue_channel(components[0])?;
-    let saturation = parse_percentage(components[1])?;
-    let lightness = parse_percentage(components[2])?;
-    Some(hsl_to_rgb(hue, saturation, lightness))
-}
-
-fn parse_numeric_components<'i>(input: &mut Parser<'i>) -> Option<Vec<NumericComponent>> {
-    let mut components = Vec::new();
-
-    while let Ok(token) = input.next().cloned() {
-        match token {
-            Token::Comma => {}
-            Token::Number { value, .. } => components.push(NumericComponent::Number(value)),
-            Token::Percentage { unit_value, .. } => {
-                components.push(NumericComponent::Percentage(unit_value))
-            }
-            Token::Dimension { value, unit, .. } => components.push(NumericComponent::Angle(
-                value,
-                parse_angle_unit(unit.as_ref())?,
-            )),
-            _ => return None,
-        }
-    }
-
-    Some(components)
-}
-
-fn parse_rgb_channel(value: NumericComponent) -> Option<u8> {
-    match value {
-        NumericComponent::Number(channel) if (0.0..=255.0).contains(&channel) => {
-            Some(channel.round() as u8)
-        }
-        NumericComponent::Percentage(channel) if (0.0..=1.0).contains(&channel) => {
-            Some((channel * 255.0).round() as u8)
-        }
-        _ => None,
-    }
-}
-
-fn parse_alpha_channel(value: NumericComponent) -> Option<f32> {
-    match value {
-        NumericComponent::Number(alpha) if (0.0..=1.0).contains(&alpha) => Some(alpha),
-        NumericComponent::Number(alpha) if (0.0..=255.0).contains(&alpha) => {
-            Some((alpha / 255.0).clamp(0.0, 1.0))
-        }
-        NumericComponent::Percentage(alpha) if (0.0..=1.0).contains(&alpha) => Some(alpha),
-        _ => None,
-    }
-}
-
-fn parse_percentage(value: NumericComponent) -> Option<f32> {
-    match value {
-        NumericComponent::Percentage(percentage) if (0.0..=1.0).contains(&percentage) => {
-            Some(percentage)
-        }
-        _ => None,
-    }
-}
-
-fn parse_hue_channel(value: NumericComponent) -> Option<f32> {
-    match value {
-        NumericComponent::Number(hue) => Some(hue),
-        NumericComponent::Angle(hue, AngleUnit::Deg) => Some(hue),
-        NumericComponent::Angle(hue, AngleUnit::Grad) => Some(hue * 360.0 / 400.0),
-        NumericComponent::Angle(hue, AngleUnit::Rad) => Some(hue.to_degrees()),
-        NumericComponent::Angle(hue, AngleUnit::Turn) => Some(hue * 360.0),
-        _ => None,
-    }
-}
-
-fn parse_angle_unit(unit: &str) -> Option<AngleUnit> {
-    match normalize_token(unit).as_str() {
-        "deg" => Some(AngleUnit::Deg),
-        "grad" => Some(AngleUnit::Grad),
-        "rad" => Some(AngleUnit::Rad),
-        "turn" => Some(AngleUnit::Turn),
-        _ => None,
     }
 }
 
@@ -791,24 +894,50 @@ fn hsl_to_rgb(hue: f32, saturation: f32, lightness: f32) -> RgbColor {
 }
 
 fn named_color_rgb(name: &str) -> Option<RgbColor> {
-    let normalized = normalize_token(name);
-    let keyword = match normalized.as_str() {
-        "brightblack" => "gray",
-        "brightred" => "red",
-        "brightgreen" => "lime",
-        "brightyellow" => "yellow",
-        "brightblue" => "blue",
-        "brightmagenta" | "brightpurple" => "magenta",
-        "brightcyan" => "cyan",
-        "brightwhite" => "white",
-        _ => normalized.as_str(),
-    };
+    bright_named_color(name).or_else(|| parse_color_spec(name))
+}
 
-    match parse_color_keyword::<CssColor>(keyword).ok()? {
-        CssColor::Rgba(rgba) => Some(RgbColor {
-            r: (rgba.red as f32 * rgba.alpha).round().clamp(0.0, 255.0) as u8,
-            g: (rgba.green as f32 * rgba.alpha).round().clamp(0.0, 255.0) as u8,
-            b: (rgba.blue as f32 * rgba.alpha).round().clamp(0.0, 255.0) as u8,
+fn bright_named_color(name: &str) -> Option<RgbColor> {
+    match normalize_token(name).as_str() {
+        "brightblack" => Some(RgbColor {
+            r: 128,
+            g: 128,
+            b: 128,
+        }),
+        "brightred" => Some(RgbColor {
+            r: 255,
+            g: 85,
+            b: 85,
+        }),
+        "brightgreen" => Some(RgbColor {
+            r: 85,
+            g: 255,
+            b: 85,
+        }),
+        "brightyellow" => Some(RgbColor {
+            r: 255,
+            g: 255,
+            b: 85,
+        }),
+        "brightblue" => Some(RgbColor {
+            r: 85,
+            g: 85,
+            b: 255,
+        }),
+        "brightmagenta" | "brightpurple" => Some(RgbColor {
+            r: 255,
+            g: 85,
+            b: 255,
+        }),
+        "brightcyan" => Some(RgbColor {
+            r: 85,
+            g: 255,
+            b: 255,
+        }),
+        "brightwhite" => Some(RgbColor {
+            r: 255,
+            g: 255,
+            b: 255,
         }),
         _ => None,
     }
@@ -991,6 +1120,172 @@ mod tests {
         );
     }
 
+    fn assert_rgb_near(spec: &str, expected: (u8, u8, u8), tol: u8) {
+        let got = parse_color_spec(spec).unwrap_or_else(|| panic!("{spec} did not parse"));
+        let near = |a: u8, b: u8| a.abs_diff(b) <= tol;
+        assert!(
+            near(got.r, expected.0) && near(got.g, expected.1) && near(got.b, expected.2),
+            "{spec}: got {got:?}, expected approx {expected:?}±{tol}"
+        );
+    }
+
+    #[test]
+    fn parses_every_color_format() {
+        // Hex: 3, 4 (alpha), 6, 8 (alpha) digits; alpha multiplies (over black).
+        assert_eq!(
+            parse_color_spec("#f00"),
+            Some(RgbColor { r: 255, g: 0, b: 0 })
+        );
+        assert_eq!(
+            parse_color_spec("#f008"),
+            Some(RgbColor { r: 136, g: 0, b: 0 })
+        );
+        assert_eq!(
+            parse_color_spec("#ff000080"),
+            Some(RgbColor { r: 128, g: 0, b: 0 })
+        );
+        // Modern rgb/hsl: space-separated, slash alpha, percentages.
+        assert_eq!(
+            parse_color_spec("rgb(255 0 0)"),
+            Some(RgbColor { r: 255, g: 0, b: 0 })
+        );
+        assert_eq!(
+            parse_color_spec("rgb(255 0 0 / 50%)"),
+            Some(RgbColor { r: 128, g: 0, b: 0 })
+        );
+        assert_eq!(
+            parse_color_spec("rgb(100% 0% 0%)"),
+            Some(RgbColor { r: 255, g: 0, b: 0 })
+        );
+        assert_eq!(
+            parse_color_spec("rgb(255, 0, 0, 0.5)"),
+            Some(RgbColor { r: 128, g: 0, b: 0 })
+        );
+        assert_eq!(
+            parse_color_spec("hsl(120deg 100% 50%)"),
+            Some(RgbColor { r: 0, g: 255, b: 0 })
+        );
+        assert_eq!(
+            parse_color_spec("hsla(120, 100%, 50%, 1)"),
+            Some(RgbColor { r: 0, g: 255, b: 0 })
+        );
+        assert_eq!(
+            parse_color_spec("hwb(120 0% 0%)"),
+            Some(RgbColor { r: 0, g: 255, b: 0 })
+        );
+        // Lab/LCH/OKLab/OKLCH/color() (gamut-clamped approximations).
+        assert_rgb_near("lab(39.9027% 47.9546 37.3106)", (168, 51, 36), 2);
+        assert_rgb_near("lch(39.9027% 60.76 37.87)", (168, 51, 36), 3);
+        assert_eq!(
+            parse_color_spec("oklch(0.628 0.258 29.23)"),
+            Some(RgbColor { r: 255, g: 0, b: 0 })
+        );
+        assert_rgb_near("oklch(0.675 0.205 36.8)", (250, 90, 40), 3);
+        assert_rgb_near("oklab(0.5 0.1 -0.1)", (129, 69, 154), 4);
+        assert_eq!(
+            parse_color_spec("color(srgb 1 0 0)"),
+            Some(RgbColor { r: 255, g: 0, b: 0 })
+        );
+        assert_eq!(
+            parse_color_spec("color(srgb-linear 1 0 0)"),
+            Some(RgbColor { r: 255, g: 0, b: 0 })
+        );
+        // Named, incl. bright variants that must not flatten to the base color.
+        assert_eq!(
+            parse_color_spec("tomato"),
+            Some(RgbColor {
+                r: 255,
+                g: 99,
+                b: 71
+            })
+        );
+        assert_eq!(
+            parse_color_spec("rebeccapurple"),
+            Some(RgbColor {
+                r: 102,
+                g: 51,
+                b: 153
+            })
+        );
+        assert_eq!(
+            parse_color_spec("brightred"),
+            Some(RgbColor {
+                r: 255,
+                g: 85,
+                b: 85
+            })
+        );
+        assert_eq!(
+            parse_color_spec("bright-red"),
+            Some(RgbColor {
+                r: 255,
+                g: 85,
+                b: 85
+            })
+        );
+        assert_eq!(
+            parse_color_spec("BRIGHTBLUE"),
+            Some(RgbColor {
+                r: 85,
+                g: 85,
+                b: 255
+            })
+        );
+        // ANSI 256-color palette.
+        assert_eq!(
+            parse_color_spec("ansi256(196)"),
+            Some(RgbColor { r: 255, g: 0, b: 0 })
+        );
+        assert_eq!(
+            parse_color_spec("ansi256(0)"),
+            Some(RgbColor { r: 0, g: 0, b: 0 })
+        );
+        assert_eq!(
+            parse_color_spec("ansi256(16)"),
+            Some(RgbColor { r: 0, g: 0, b: 0 })
+        );
+        assert_eq!(
+            parse_color_spec("ansi256(231)"),
+            Some(RgbColor {
+                r: 255,
+                g: 255,
+                b: 255
+            })
+        );
+        assert_eq!(
+            parse_color_spec("ansi256(255)"),
+            Some(RgbColor {
+                r: 238,
+                g: 238,
+                b: 238
+            })
+        );
+        assert_eq!(parse_color_spec("ansi256(256)"), None);
+        assert_eq!(parse_color_spec("ansi256(-1)"), None);
+        // color-mix in sRGB.
+        assert_eq!(
+            parse_color_spec("color-mix(in srgb, red 50%, blue)"),
+            Some(RgbColor {
+                r: 128,
+                g: 0,
+                b: 128
+            })
+        );
+        assert_eq!(
+            parse_color_spec("color-mix(in srgb, #ff0000 25%, #0000ff 25%)"),
+            Some(RgbColor { r: 64, g: 0, b: 64 })
+        );
+        assert_eq!(
+            parse_color_spec("color-mix(in srgb, red 0%, blue 0%)"),
+            None
+        );
+        // Invalid inputs stay invalid.
+        assert_eq!(parse_color_spec("banana"), None);
+        assert_eq!(parse_color_spec(""), None);
+        assert_eq!(parse_color_spec("rgb(1, 2)"), None);
+        assert_eq!(parse_color_spec("#12345"), None);
+    }
+
     #[test]
     fn parses_gradient_style_token() {
         let fill = parse_fill_spec("linear-gradient(#ff0000, rgb(0, 255, 0), hsl(240, 100%, 50%))");
@@ -1017,15 +1312,13 @@ mod tests {
 
     #[test]
     fn extracts_color_prefix_from_gradient_stop() {
+        let stop = |spec: &str| take_color_prefix(spec).and_then(|p| parse_color_spec(&p));
         assert_eq!(
-            parse_gradient_stop("rgb(255, 0, 0) 25%"),
+            stop("rgb(255, 0, 0) 25%"),
             Some(RgbColor { r: 255, g: 0, b: 0 })
         );
-        assert_eq!(
-            parse_gradient_stop("blue 10% 90%"),
-            Some(RgbColor { r: 0, g: 0, b: 255 })
-        );
-        assert_eq!(parse_gradient_stop("to right"), None);
+        assert_eq!(stop("blue 10% 90%"), Some(RgbColor { r: 0, g: 0, b: 255 }));
+        assert_eq!(stop("to right"), None);
     }
 
     #[test]
