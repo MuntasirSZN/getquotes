@@ -316,7 +316,7 @@ fn style_text(text: &str, base_style: &TextStyle, overrides: &[StyleOverride]) -
                    sources: &[FillSource],
                    pick: &dyn Fn(&TextStyle) -> &Option<Fill>| {
         let mut colors = vec![None; chars.len()];
-        let mut assign = |fill: &Fill, source: FillSource, colors: &mut Vec<Option<RgbColor>>| {
+        let assign = |fill: &Fill, source: FillSource, colors: &mut Vec<Option<RgbColor>>| {
             let indices: Vec<_> = sources
                 .iter()
                 .enumerate()
