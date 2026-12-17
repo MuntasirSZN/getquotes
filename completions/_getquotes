@@ -19,6 +19,10 @@ _getquotes() {
 '--authors=[Specify a list of authors to fetch quotes from]:AUTHORS:_default' \
 '-t+[Set the theme color for the displayed quotes]:THEME_COLOR:_default' \
 '--theme-color=[Set the theme color for the displayed quotes]:THEME_COLOR:_default' \
+'--quote-style=[Set quote text styling, comma-separated (e.g. '\''bold,#ff0000'\'', '\''bg\:blue'\'', '\''linear-gradient(red, blue)'\'')]:QUOTE_STYLE:_default' \
+'--author-style=[Set author line styling, comma-separated (e.g. '\''italic,green'\'', '\''bg\:ansi256(17)'\'')]:AUTHOR_STYLE:_default' \
+'--nested-quote-style=[Set styling for quotes nested inside the quote text (e.g. '\''underline,yellow'\'')]:NESTED_QUOTE_STYLE:_default' \
+'--box-style=[Set box border styling for box layout, comma-separated (e.g. '\''#ff0000'\'', '\''bg\:linear-gradient(#000, #fff)'\'')]:BOX_STYLE:_default' \
 '-m+[Set the maximum number of tries to fetch a quote]:MAX_TRIES:_default' \
 '--max-tries=[Set the maximum number of tries to fetch a quote]:MAX_TRIES:_default' \
 '-l+[Specify the log file path]:LOG_FILE:_default' \

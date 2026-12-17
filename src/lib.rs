@@ -38,6 +38,18 @@ pub async fn run(args: Args) -> Result<(), Box<dyn StdError + Send + Sync>> {
     if let Some(theme_color) = args.theme_color {
         cfg.theme_color = theme_color;
     }
+    if let Some(quote_style) = args.quote_style {
+        cfg.quote_style = quote_style;
+    }
+    if let Some(author_style) = args.author_style {
+        cfg.author_style = author_style;
+    }
+    if let Some(nested_quote_style) = args.nested_quote_style {
+        cfg.nested_quote_style = nested_quote_style;
+    }
+    if let Some(box_style) = args.box_style {
+        cfg.box_style = box_style;
+    }
     if let Some(max_tries) = args.max_tries {
         cfg.max_tries = max_tries;
     }

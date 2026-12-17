@@ -184,6 +184,30 @@ pub struct Args {
     #[arg(long, short, help = "Set the theme color for the displayed quotes")]
     pub theme_color: Option<String>,
 
+    #[arg(
+        long,
+        help = "Set quote text styling, comma-separated (e.g. 'bold,#ff0000', 'bg:blue', 'linear-gradient(red, blue)')"
+    )]
+    pub quote_style: Option<String>,
+
+    #[arg(
+        long,
+        help = "Set author line styling, comma-separated (e.g. 'italic,green', 'bg:ansi256(17)')"
+    )]
+    pub author_style: Option<String>,
+
+    #[arg(
+        long,
+        help = "Set styling for quotes nested inside the quote text (e.g. 'underline,yellow')"
+    )]
+    pub nested_quote_style: Option<String>,
+
+    #[arg(
+        long,
+        help = "Set box border styling for box layout, comma-separated (e.g. '#ff0000', 'bg:linear-gradient(#000, #fff)')"
+    )]
+    pub box_style: Option<String>,
+
     #[arg(long, short, help = "Set the maximum number of tries to fetch a quote")]
     pub max_tries: Option<usize>,
 

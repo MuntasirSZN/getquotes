@@ -848,9 +848,18 @@ fn parse_color_mix(spec: &str) -> Option<RgbColor> {
 }
 
 /// Paint `text` with the configured theme color for terminal progress output.
-/// Returns `text` unchanged when the theme cannot be parsed as a single color.
+/// Accepts any color format or gradient. Returns `text` unchanged when the
+/// theme cannot be parsed.
 pub fn paint_theme(text: &str, theme_color: &str) -> String {
-    render_style(&style_from_spec(theme_color), text)
+    let style = theme_text_style(theme_color);
+    style_text(text, &style, &[])
+}
+
+fn theme_text_style(theme_color: &str) -> TextStyle {
+    TextStyle {
+        fill: parse_fill_spec(theme_color),
+        ..TextStyle::default()
+    }
 }
 
 /// Style a number so its hue cycles through the rainbow as it grows
@@ -865,19 +874,15 @@ pub fn paint_counter(count: usize) -> String {
 /// Paint a progress line: the counter cycles a rainbow hue, the surrounding
 /// text stays in the theme color.
 pub fn paint_progress_line(count: usize, author: &str, theme_color: &str, verb: &str) -> String {
-    let theme = style_from_spec(theme_color);
+    let theme = theme_text_style(theme_color);
     let counter = Some(style_from_rgb(rainbow_color(count, 60)));
     let mut out = String::new();
-    out.push_str(&render_style(&theme, "Cached "));
+    out.push_str(&style_text("Cached ", &theme, &[]));
     out.push_str(&render_style(&counter, &count.to_string()));
-    out.push_str(&render_style(&theme, &format!(" quotes {verb} '")));
-    out.push_str(&render_style(&theme, author));
-    out.push_str(&render_style(&theme, "'"));
+    out.push_str(&style_text(&format!(" quotes {verb} '"), &theme, &[]));
+    out.push_str(&style_text(author, &theme, &[]));
+    out.push_str(&style_text("'", &theme, &[]));
     out
-}
-
-fn style_from_spec(spec: &str) -> Option<AnsiStyle> {
-    parse_color_spec(spec).map(style_from_rgb)
 }
 
 fn style_from_rgb(color: RgbColor) -> AnsiStyle {
@@ -1428,6 +1433,18 @@ mod tests {
         let rendered = render_output(&config, "Hello world", "Author");
         assert!(rendered.contains("48;2;0;0;0"));
         assert!(rendered.contains("48;2;255;255;255"));
+    }
+
+    #[test]
+    fn paint_theme_renders_gradient_and_any_format() {
+        let painted = paint_theme("hello", "linear-gradient(#ff0000, #0000ff)");
+        assert!(painted.contains("38;2;255;0;0"), "{painted:?}");
+        assert!(painted.contains("38;2;0;0;255"), "{painted:?}");
+
+        let painted = paint_theme("hello", "oklch(0.628 0.258 29.23)");
+        assert!(painted.contains("38;2;255;0;0"), "{painted:?}");
+
+        assert_eq!(paint_theme("hello", "banana"), "hello");
     }
 
     #[test]

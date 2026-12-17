@@ -16,6 +16,10 @@ fn test_cli_arguments() {
     assert!(!default_args.version);
     assert_eq!(default_args.config, None);
     assert_eq!(default_args.completion, None);
+    assert_eq!(default_args.quote_style, None);
+    assert_eq!(default_args.author_style, None);
+    assert_eq!(default_args.nested_quote_style, None);
+    assert_eq!(default_args.box_style, None);
 
     // Test setting authors
     let args = Args::parse_from(["getquotes", "--authors", "Author1,Author2"]);
@@ -95,6 +99,34 @@ fn test_cli_arguments() {
     assert!(args.offline);
     assert!(args.version);
     assert_eq!(args.config, Some("conf.toml".to_string()));
+}
+
+#[test]
+fn test_style_flags() {
+    let args = Args::parse_from([
+        "getquotes",
+        "--quote-style",
+        "bold,bg:#112233",
+        "--author-style",
+        "italic,oklch(0.7 0.15 250)",
+        "--nested-quote-style",
+        "underline,ansi256(196)",
+        "--box-style",
+        "color-mix(in srgb, red, blue)",
+    ]);
+    assert_eq!(args.quote_style, Some("bold,bg:#112233".to_string()));
+    assert_eq!(
+        args.author_style,
+        Some("italic,oklch(0.7 0.15 250)".to_string())
+    );
+    assert_eq!(
+        args.nested_quote_style,
+        Some("underline,ansi256(196)".to_string())
+    );
+    assert_eq!(
+        args.box_style,
+        Some("color-mix(in srgb, red, blue)".to_string())
+    );
 }
 
 #[test]

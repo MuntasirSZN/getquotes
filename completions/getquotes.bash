@@ -23,7 +23,7 @@ _getquotes() {
 
     case "${cmd}" in
         getquotes)
-            opts="-a -t -m -l -r -i -o -v -C -c -h --authors --theme-color --max-tries --log-file --rainbow-mode --init-cache --offline --version --config --completion --help"
+            opts="-a -t -m -l -r -i -o -v -C -c -h --authors --theme-color --quote-style --author-style --nested-quote-style --box-style --max-tries --log-file --rainbow-mode --init-cache --offline --version --config --completion --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -42,6 +42,22 @@ _getquotes() {
                     return 0
                     ;;
                 -t)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --quote-style)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --author-style)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --nested-quote-style)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --box-style)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

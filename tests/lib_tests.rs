@@ -16,6 +16,10 @@ fn test_run_with_version_flag() -> Result<(), Box<dyn std::error::Error + Send +
     let args = Args {
         authors: None,
         theme_color: None,
+        quote_style: None,
+        author_style: None,
+        nested_quote_style: None,
+        box_style: None,
         max_tries: None,
         log_file: None,
         rainbow_mode: None,
@@ -42,6 +46,10 @@ fn test_run_with_completion() -> Result<(), Box<dyn std::error::Error + Send + S
     let args = Args {
         authors: None,
         theme_color: None,
+        quote_style: None,
+        author_style: None,
+        nested_quote_style: None,
+        box_style: None,
         max_tries: None,
         log_file: None,
         rainbow_mode: None,
@@ -95,6 +103,10 @@ fn test_run_with_offline_mode() -> Result<(), Box<dyn std::error::Error + Send +
     let args = Args {
         authors: None,
         theme_color: None,
+        quote_style: None,
+        author_style: None,
+        nested_quote_style: None,
+        box_style: None,
         max_tries: None,
         log_file: None,
         rainbow_mode: None,
@@ -133,6 +145,10 @@ rainbow_mode = true
     let args = Args {
         authors: None,
         theme_color: None,
+        quote_style: None,
+        author_style: None,
+        nested_quote_style: None,
+        box_style: None,
         max_tries: None,
         log_file: None,
         rainbow_mode: None,
