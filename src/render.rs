@@ -61,6 +61,7 @@ impl Decorations {
 struct TextStyle {
     decorations: Decorations,
     fill: Option<Fill>,
+    bg: Option<Fill>,
 }
 
 #[derive(Clone, Debug)]
@@ -287,15 +288,16 @@ fn style_text(text: &str, base_style: &TextStyle, overrides: &[StyleOverride]) -
         return String::new();
     }
 
-    let mut decorations = vec![base_style.decorations; chars.len()];
-    let mut fill_sources = vec![
-        if base_style.fill.is_some() {
+    let base_source = |present: bool| {
+        if present {
             FillSource::Base
         } else {
             FillSource::None
-        };
-        chars.len()
-    ];
+        }
+    };
+    let mut decorations = vec![base_style.decorations; chars.len()];
+    let mut fill_sources = vec![base_source(base_style.fill.is_some()); chars.len()];
+    let mut bg_sources = vec![base_source(base_style.bg.is_some()); chars.len()];
 
     for (override_idx, style_override) in overrides.iter().enumerate() {
         let end = style_override.range.end.min(chars.len());
@@ -304,47 +306,65 @@ fn style_text(text: &str, base_style: &TextStyle, overrides: &[StyleOverride]) -
             if style_override.style.fill.is_some() {
                 fill_sources[idx] = FillSource::Override(override_idx);
             }
+            if style_override.style.bg.is_some() {
+                bg_sources[idx] = FillSource::Override(override_idx);
+            }
         }
     }
 
-    let mut colors = vec![None; chars.len()];
-    if let Some(fill) = &base_style.fill {
-        let indices: Vec<_> = fill_sources
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, source)| (*source == FillSource::Base).then_some(idx))
-            .collect();
-        assign_fill_colors(fill, &indices, &mut colors);
-    }
-
-    for (override_idx, style_override) in overrides.iter().enumerate() {
-        if let Some(fill) = &style_override.style.fill {
-            let indices: Vec<_> = fill_sources
+    let resolve = |base: &Option<Fill>,
+                   sources: &[FillSource],
+                   pick: &dyn Fn(&TextStyle) -> &Option<Fill>| {
+        let mut colors = vec![None; chars.len()];
+        let mut assign = |fill: &Fill, source: FillSource, colors: &mut Vec<Option<RgbColor>>| {
+            let indices: Vec<_> = sources
                 .iter()
                 .enumerate()
-                .filter_map(|(idx, source)| {
-                    (*source == FillSource::Override(override_idx)).then_some(idx)
-                })
+                .filter_map(|(idx, src)| (*src == source).then_some(idx))
                 .collect();
-            assign_fill_colors(fill, &indices, &mut colors);
+            assign_fill_colors(fill, &indices, colors);
+        };
+        if let Some(fill) = base {
+            assign(fill, FillSource::Base, &mut colors);
         }
-    }
+        for (override_idx, style_override) in overrides.iter().enumerate() {
+            if let Some(fill) = pick(&style_override.style) {
+                assign(fill, FillSource::Override(override_idx), &mut colors);
+            }
+        }
+        colors
+    };
+    let colors = resolve(&base_style.fill, &fill_sources, &|style| &style.fill);
+    let bg_colors = resolve(&base_style.bg, &bg_sources, &|style| &style.bg);
 
     let mut output = String::new();
     for (idx, ch) in chars.into_iter().enumerate() {
-        output.push_str(&style_char(ch, colors[idx], decorations[idx]));
+        output.push_str(&style_char(
+            ch,
+            colors[idx],
+            bg_colors[idx],
+            decorations[idx],
+        ));
     }
     output
 }
 
-fn style_char(ch: char, color: Option<RgbColor>, decorations: Decorations) -> String {
-    if color.is_none() && decorations.is_plain() {
+fn style_char(
+    ch: char,
+    color: Option<RgbColor>,
+    bg_color: Option<RgbColor>,
+    decorations: Decorations,
+) -> String {
+    if color.is_none() && bg_color.is_none() && decorations.is_plain() {
         return ch.to_string();
     }
 
     let mut style = AnsiStyle::new();
     if let Some(rgb) = color {
         style = style.fg_color(Some(AnsiColor::Rgb(AnsiRgbColor(rgb.r, rgb.g, rgb.b))));
+    }
+    if let Some(rgb) = bg_color {
+        style = style.bg_color(Some(AnsiColor::Rgb(AnsiRgbColor(rgb.r, rgb.g, rgb.b))));
     }
     if decorations.bold {
         style = style.bold();
@@ -433,6 +453,27 @@ fn parse_style_spec(spec: &str) -> TextStyle {
     for token in split_top_level(spec, ',') {
         let token = token.trim();
         if token.is_empty() {
+            continue;
+        }
+
+        if let Some((prefix, value)) = token.split_once(':') {
+            match prefix.trim().to_ascii_lowercase().as_str() {
+                "fg" | "color" => {
+                    if let Some(fill) = parse_fill_spec(value.trim()) {
+                        style.fill = Some(fill);
+                    } else {
+                        warn!("Ignoring unknown style token '{}'.", token);
+                    }
+                }
+                "bg" | "background" | "on" => {
+                    if let Some(fill) = parse_fill_spec(value.trim()) {
+                        style.bg = Some(fill);
+                    } else {
+                        warn!("Ignoring unknown style token '{}'.", token);
+                    }
+                }
+                _ => warn!("Ignoring unknown style token '{}'.", token),
+            }
             continue;
         }
 
@@ -1319,6 +1360,64 @@ mod tests {
         );
         assert_eq!(stop("blue 10% 90%"), Some(RgbColor { r: 0, g: 0, b: 255 }));
         assert_eq!(stop("to right"), None);
+    }
+
+    #[test]
+    fn parses_background_style_tokens() {
+        let style = parse_style_spec("bg:rgb(1, 2, 3)");
+        assert_eq!(style.bg, Some(Fill::Solid(RgbColor { r: 1, g: 2, b: 3 })));
+        assert_eq!(style.fill, None);
+
+        let style = parse_style_spec("on:linear-gradient(#000, #fff),fg:red");
+        assert_eq!(
+            style.fill,
+            Some(Fill::Solid(RgbColor { r: 255, g: 0, b: 0 }))
+        );
+        assert!(matches!(style.bg, Some(Fill::Gradient(ref stops)) if stops.len() == 2));
+
+        let style = parse_style_spec("BACKGROUND:#112233,color:blue");
+        assert_eq!(
+            style.bg,
+            Some(Fill::Solid(RgbColor {
+                r: 17,
+                g: 34,
+                b: 51
+            }))
+        );
+        assert_eq!(
+            style.fill,
+            Some(Fill::Solid(RgbColor { r: 0, g: 0, b: 255 }))
+        );
+
+        // Malformed bg leaves fg and decorations untouched.
+        let style = parse_style_spec("bold,bg:banana,red");
+        assert!(style.decorations.bold);
+        assert_eq!(style.bg, None);
+        assert_eq!(
+            style.fill,
+            Some(Fill::Solid(RgbColor { r: 255, g: 0, b: 0 }))
+        );
+    }
+
+    #[test]
+    fn renders_background_and_nested_background_override() {
+        let mut config = sample_config();
+        config.quote_style = "bg:#0000ff".to_string();
+        config.nested_quote_style = "bg:#00ff00".to_string();
+        let rendered = render_output(&config, r#"He said "hi" today"#, "Author");
+        assert!(rendered.contains("48;2;0;0;255"), "{rendered:?}");
+        assert!(rendered.contains("48;2;0;255;0"), "{rendered:?}");
+    }
+
+    #[test]
+    fn renders_gradient_background_alongside_gradient_foreground() {
+        let mut config = sample_config();
+        config.quote_style =
+            "linear-gradient(#ff0000, #0000ff),bg:linear-gradient(#000000, #ffffff)".to_string();
+        config.theme_color = "#00ff00".to_string();
+        let rendered = render_output(&config, "Hello world", "Author");
+        assert!(rendered.contains("48;2;0;0;0"));
+        assert!(rendered.contains("48;2;255;255;255"));
     }
 
     #[test]
