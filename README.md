@@ -102,17 +102,20 @@ authors = [
     "Isaac Newton"
 ]
 
-# Theme color supports hex, rgb/rgba, hsl, or CSS-inspired gradients
+# Theme color: any CSS/ANSI color or gradient (see Properties)
 theme_color = "conic-gradient(from 90deg, #FF5733, hsl(45, 100%, 50%), rgb(0, 170, 255))"
 
-# Extra styling for the quote text
-quote_style = "bold"
+# Extra styling for the quote text; bg:/on: sets a background, fg:/color: the foreground
+quote_style = "bold,bg:#112233"
 
 # Styling for the author line
 author_style = "italic,green"
 
 # Optional styling for nested quotes inside the quote text
 nested_quote_style = "underline"
+
+# Optional styling for the box border when layout = "box"
+box_style = "bold,ansi256(196)"
 
 # Maximum number of attempts to fetch a quote
 max_tries = 50
@@ -133,10 +136,12 @@ box_corners = "pointy"
 ### Properties
 
 - **authors**: An array of author names to fetch quotes from. At least one author must be specified.
-- **theme_color**: The base quote color. Supports hex, `rgb(...)`, `rgba(...)`, `hsl(...)`, and CSS-inspired gradient functions such as `linear-gradient(...)`, `radial-gradient(...)`, `conic-gradient(...)`, and repeating variants.
-- **quote_style**: Comma-separated quote styling tokens such as `bold`, `italic`, `underline`, `strikethrough`, colors, or gradients.
-- **author_style**: Comma-separated styling tokens for the author line.
-- **nested_quote_style**: Optional styling applied to quotes found inside the main quote text.
+- **Color formats** (accepted everywhere a color is): `#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`, CSS named colors (including `brightred` etc.), `rgb(...)`/`rgba(...)` and `hsl(...)`/`hsla(...)` in legacy comma or modern space/slash syntax, `hwb(...)`, `lab(...)`, `lch(...)`, `oklab(...)`, `oklch(...)`, `color(srgb ...)`, `ansi256(n)`, `color-mix(in srgb, ...)`, and CSS-inspired gradients (`linear-gradient(...)`, `radial-gradient(...)`, `conic-gradient(...)`, repeating variants). Alpha is multiplied over black (terminals have no alpha).
+- **theme_color**: The base quote color, in any format above.
+- **quote_style**: Comma-separated quote styling tokens such as `bold`, `italic`, `underline`, `strikethrough`, colors, or gradients. Prefix a color with `fg:`/`color:` for foreground or `bg:`/`background:`/`on:` for background (each also accepts gradients).
+- **author_style**: Comma-separated styling tokens for the author line; same color/background rules as `quote_style`.
+- **nested_quote_style**: Optional styling applied to quotes found inside the main quote text; same color/background rules.
+- **box_style**: Optional styling for the box border when `layout = "box"`; same color/background rules. Empty (default) leaves borders unstyled.
 - **max_tries**: The maximum number of attempts to find a quote (between 1 and 100, default is 30).
 - **log_file**: The path to the log file (default is "getquotes.log").
 - **rainbow_mode**: Overrides the quote color with a rainbow gradient.
@@ -155,11 +160,18 @@ Usage: getquotes [OPTIONS]
 Options:
   -a, --authors <AUTHORS>          Specify a list of authors to fetch quotes from
   -t, --theme-color <THEME_COLOR>  Set the theme color for the displayed quotes
+      --quote-style <QUOTE_STYLE>  Set quote text styling, comma-separated (colors,
+                                   gradients, fg:/bg: backgrounds; any color format)
+      --author-style <AUTHOR_STYLE>
+                                   Set author line styling, comma-separated
+      --nested-quote-style <NESTED_QUOTE_STYLE>
+                                   Set styling for quotes nested inside the quote text
+      --box-style <BOX_STYLE>      Set box border styling for box layout, comma-separated
   -m, --max-tries <MAX_TRIES>      Set the maximum number of tries to fetch a quote
   -l, --log-file <LOG_FILE>        Specify the log file path
   -r, --rainbow-mode [<RAINBOW_MODE>]
                                   Enable rainbow mode for gradient rainbow quote colors
-  -i, --init-cache                 Initialize the quote cache for offline mode
+  -i, --init-cache [<INIT_CACHE>]  Initialize quote cache (optionally specify comma-separated authors)
   -o, --offline                    Run in offline mode, using cached quotes
   -v, --version                    Print version information
   -C, --config <CONFIG>            Use a custom TOML configuration file
