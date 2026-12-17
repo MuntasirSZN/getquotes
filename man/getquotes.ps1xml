@@ -3,27 +3,58 @@
 Fetches and displays inspirational quotes from Wikiquote.
 
 .DESCRIPTION
-GetQuotes is a command-line tool that retrieves inspirational quotes from Wikiquote. 
-It supports both online and offline operation, with features for customizing quote sources 
+GetQuotes is a command-line tool that retrieves inspirational quotes from Wikiquote.
+It supports both online and offline operation, with features for customizing quote sources
 and display options. Written in Rust, it provides fast and efficient quote retrieval.
 
-.PARAMETER authors
-Specify one or more authors to fetch quotes from. Multiple authors should be comma-separated.
+Colors accept any CSS/ANSI format: #RGB, #RGBA, #RRGGBB, #RRGGBBAA, named colors,
+rgb()/rgba(), hsl()/hsla(), hwb(), lab(), lch(), oklab(), oklch(), color(), ansi256(n),
+color-mix(), and gradients such as linear-gradient(...). In style options, prefix a
+color with fg:/color: for foreground or bg:/background:/on: for background.
 
-.PARAMETER rainbow-mode
-Enable colorful display of quotes using rainbow colors.
+.PARAMETER authors (-a)
+Specify a list of authors to fetch quotes from. Multiple authors should be comma-separated.
 
-.PARAMETER offline
-Run in offline mode using previously cached quotes. Requires prior cache initialization.
+.PARAMETER theme-color (-t)
+Set the theme color for the displayed quotes. Accepts any color format or gradient.
 
-.PARAMETER init-cache
-Initialize or update the quote cache for offline use.
+.PARAMETER quote-style
+Set quote text styling, comma-separated (e.g. 'bold,#ff0000', 'bg:blue',
+'linear-gradient(red, blue)').
 
-.PARAMETER completions
-Generate shell completions for the specified shell.
+.PARAMETER author-style
+Set author line styling, comma-separated (e.g. 'italic,green', 'bg:ansi256(17)').
 
-.PARAMETER config
-Use custom configuration settings from a specified TOML file.
+.PARAMETER nested-quote-style
+Set styling for quotes nested inside the quote text (e.g. 'underline,yellow').
+
+.PARAMETER box-style
+Set box border styling for box layout, comma-separated (e.g. '#ff0000',
+'bg:linear-gradient(#000, #fff)').
+
+.PARAMETER max-tries (-m)
+Set the maximum number of tries to fetch a quote.
+
+.PARAMETER log-file (-l)
+Specify the log file path.
+
+.PARAMETER rainbow-mode (-r)
+Enable rainbow mode for gradient rainbow quote colors. Takes an optional true/false value.
+
+.PARAMETER init-cache (-i)
+Initialize quote cache (optionally specify comma-separated authors).
+
+.PARAMETER offline (-o)
+Run in offline mode, using cached quotes. Requires prior cache initialization.
+
+.PARAMETER version (-v)
+Print version information.
+
+.PARAMETER config (-C)
+Use a custom TOML configuration file.
+
+.PARAMETER completion (-c)
+Generate shell completion script. Possible values: bash, elvish, fish, powershell, zsh, nushell.
 
 .EXAMPLE
 getquotes
@@ -34,6 +65,14 @@ getquotes --authors "Albert Einstein,Mahatma Gandhi"
 Gets quotes from specific authors.
 
 .EXAMPLE
+getquotes --theme-color "oklch(0.7 0.15 250)" --quote-style "bold,bg:ansi256(17)"
+Displays the quote in an OKLCH blue with a dark blue background.
+
+.EXAMPLE
+getquotes --author-style "italic,color-mix(in srgb, red, blue)"
+Displays the author line in purple.
+
+.EXAMPLE
 getquotes --rainbow-mode
 Displays quotes with rainbow colors.
 
@@ -42,16 +81,16 @@ getquotes --offline
 Uses cached quotes in offline mode.
 
 .EXAMPLE
-getquotes --init-cache
-Initializes the quote cache.
+getquotes --init-cache "Albert Einstein"
+Initializes the quote cache for the specified authors.
 
 .EXAMPLE
-getquotes --completions bash
+getquotes --completion bash
 Generates bash shell completions and prints them.
 
 .NOTES
 Author: Muntasir Mahmud
-Version: 0.7.3
+Version: 0.8.0
 GitHub: https://github.com/MuntasirSZN/getquotes
 
 .LINK
