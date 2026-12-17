@@ -97,7 +97,8 @@ pub fn render_output(cfg: &Config, quote: &str, author: &str) -> String {
 fn render_default_layout(cfg: &Config, quote: &str, author: &str) -> String {
     let quote_plain = format!("\"{quote}\"");
     let quote_style = resolve_quote_style(cfg);
-    let nested_overrides = nested_quote_overrides(quote, &cfg.nested_quote_style);
+    // `quote` has no surrounding quotes; +1 skips the prepended one.
+    let nested_overrides = nested_quote_overrides(quote, &cfg.nested_quote_style, 1);
     let styled_quote = style_text(&quote_plain, &quote_style, &nested_overrides);
 
     let author_style = resolve_author_style(cfg);
@@ -122,10 +123,27 @@ fn render_box_layout(cfg: &Config, quote: &str, author: &str) -> String {
         .max(author_plain.chars().count());
 
     let quote_style = resolve_quote_style(cfg);
+    let last_line = quote_lines.len().saturating_sub(1);
     let quote_rows = quote_lines
         .iter()
-        .map(|line| {
-            let nested_overrides = nested_quote_overrides(line, &cfg.nested_quote_style);
+        .enumerate()
+        .map(|(idx, line)| {
+            // Wrapped lines still carry the outer quotes added to
+            // `quote_plain`; exclude them or they pair up as a fake
+            // nested quote spanning the whole line.
+            let mut fragment = line.as_str();
+            let mut offset = 0;
+            if idx == 0
+                && let Some(inner) = fragment.strip_prefix('"')
+            {
+                fragment = inner;
+                offset = 1;
+            }
+            if idx == last_line {
+                fragment = fragment.strip_suffix('"').unwrap_or(fragment);
+            }
+            let nested_overrides =
+                nested_quote_overrides(fragment, &cfg.nested_quote_style, offset);
             let quote_row_plain = pad_right(line, width);
             style_text(&quote_row_plain, &quote_style, &nested_overrides)
         })
@@ -271,7 +289,11 @@ fn resolve_box_style(cfg: &Config) -> TextStyle {
     parse_style_spec(&cfg.box_style)
 }
 
-fn nested_quote_overrides(quote: &str, nested_quote_style: &str) -> Vec<StyleOverride> {
+fn nested_quote_overrides(
+    quote: &str,
+    nested_quote_style: &str,
+    offset: usize,
+) -> Vec<StyleOverride> {
     if nested_quote_style.trim().is_empty() {
         return Vec::new();
     }
@@ -284,7 +306,7 @@ fn nested_quote_overrides(quote: &str, nested_quote_style: &str) -> Vec<StyleOve
     find_nested_quote_ranges(quote)
         .into_iter()
         .map(|range| StyleOverride {
-            range: (range.start + 1)..(range.end + 1),
+            range: (range.start + offset)..(range.end + offset),
             style: style.clone(),
         })
         .collect()
@@ -1486,6 +1508,49 @@ mod tests {
         config.layout = Layout::Box;
         let rendered = render_output(&config, "Hi", "Author");
         assert!(rendered.lines().next().unwrap().starts_with('+'));
+    }
+
+    #[test]
+    fn box_layout_does_not_treat_outer_quotes_as_nested() {
+        let mut config = sample_config();
+        config.layout = Layout::Box;
+        config.nested_quote_style = "#ff0000".to_string();
+        let rendered = render_output(&config, "Hello world", "Author");
+        assert!(!rendered.contains("38;2;255;0;0"), "{rendered:?}");
+        assert!(rendered.contains("38;2;183;255;250"), "{rendered:?}");
+    }
+
+    #[test]
+    fn box_layout_styles_actual_nested_quotes() {
+        let mut config = sample_config();
+        config.layout = Layout::Box;
+        config.nested_quote_style = "#ff0000".to_string();
+        let rendered = render_output(&config, r#"He said "hi" today"#, "Author");
+        assert!(rendered.contains("38;2;255;0;0"), "{rendered:?}");
+        assert!(rendered.contains("38;2;183;255;250"), "{rendered:?}");
+    }
+
+    #[test]
+    fn box_layout_styles_nested_quote_on_last_wrapped_line() {
+        let mut config = sample_config();
+        config.layout = Layout::Box;
+        config.nested_quote_style = "#ff0000".to_string();
+        let quote = format!(
+            "{} He said \"hi\" softly {}",
+            "filler words here ".repeat(8),
+            "tail words follow ".repeat(3)
+        );
+        let rendered = render_output(&config, &quote, "Author");
+        assert!(rendered.contains("38;2;255;0;0"), "{rendered:?}");
+        assert!(rendered.contains("38;2;183;255;250"), "{rendered:?}");
+    }
+
+    #[test]
+    fn default_layout_does_not_treat_outer_quotes_as_nested() {
+        let mut config = sample_config();
+        config.nested_quote_style = "#ff0000".to_string();
+        let rendered = render_output(&config, "Hello world", "Author");
+        assert!(!rendered.contains("38;2;255;0;0"), "{rendered:?}");
     }
 
     #[test]
