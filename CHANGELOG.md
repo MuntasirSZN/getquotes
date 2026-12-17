@@ -1,3 +1,21 @@
+<a name="v0.8.0"></a>
+
+## [v0.8.0](https://github.com/MuntasirSZN/getquotes/compare/v0.7.3...v0.8.0) (2026-12-17)
+
+### ✨ Features
+
+- **render:** accept every CSS/ANSI color format
+- **config:** parse_hex_color accepts shorthand and alpha hex
+- **render:** background fills via bg:/on: style tokens
+- **config:** box_style colors box borders
+- **cli:** style flags for quote/author/nested/box; gradient progress lines
+
+
+### 🐞 Bug Fixes
+
+- **render:** box layout treats outer quotes as nested quote
+
+
 <a name="v0.7.2"></a>
 
 ## [v0.7.2](https://github.com/MuntasirSZN/getquotes/compare/v0.7.1...v0.7.2) (2026-06-08)
